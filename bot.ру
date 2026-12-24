@@ -3,6 +3,7 @@ import os
 import random
 import threading
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import telebot
 from telebot import types
@@ -15,7 +16,50 @@ if not BOT_TOKEN:
     raise ValueError("Не найден BOT_TOKEN!")
 
 bot = telebot.TeleBot(BOT_TOKEN)
+# Часовые пояса городов
+TIMEZONES = {
+    "🇷🇺 Москва": "Europe/Moscow",
+    "🇳🇱 Амстердам": "Europe/Amsterdam",
+    "🇬🇧 Лондон": "Europe/London",
+    "🇺🇸 Нью-Йорк": "America/New_York",
+    "🇯🇵 Токио": "Asia/Tokyo",
+    "🇦🇪 Дубай": "Asia/Dubai"
+}
+
+# Выбранный часовой пояс каждого пользователя
+user_timezones = {}
 app = Flask(__name__)
+
+# Показываем список городов
+@bot.message_handler(commands=["timezone"])
+def timezone_message(message):
+    keyboard = types.ReplyKeyboardMarkup(
+        resize_keyboard=True,
+        one_time_keyboard=True
+    )
+
+    for city in TIMEZONES:
+        keyboard.add(city)
+
+    bot.send_message(
+        message.chat.id,
+        "🌍 Выбери свой город:",
+        reply_markup=keyboard
+    )
+
+
+# Обрабатываем выбор города
+@bot.message_handler(
+    func=lambda message: message.text in TIMEZONES
+)
+def select_timezone(message):
+    user_timezones[message.chat.id] = TIMEZONES[message.text]
+
+    bot.send_message(
+        message.chat.id,
+        f"✅ Ты выбрал: {message.text}\n\n"
+        "Теперь команда /time покажет местное время."
+    )
 
 
 # Проверка работы сайта
@@ -34,6 +78,7 @@ def main_menu():
     keyboard.row("ℹ️ О боте", "❓ Помощь")
 
     return keyboard
+    keyboard.row("🌍 Выбрать город")
 
 
 # Команда START
@@ -75,8 +120,28 @@ def about_message(message):
 
 
 # Команда TIME
+# Показываем время пользователя
 @bot.message_handler(commands=["time"])
 def time_message(message):
+    timezone = user_timezones.get(
+        message.chat.id,
+        "Europe/Moscow"
+    )
+
+    city = next(
+        (name for name, zone in TIMEZONES.items()
+         if zone == timezone),
+        "Выбранный город"
+    )
+
+    current_time = datetime.now(ZoneInfo(timezone))
+
+    bot.reply_to(
+        message,
+        f"🕒 Время: {city}\n\n"
+        f"📅 {current_time.strftime('%d.%m.%Y')}\n"
+        f"⏰ {current_time.strftime('%H:%M:%S')}"
+    )
     current_time = datetime.now().astimezone()
 
     bot.reply_to(
