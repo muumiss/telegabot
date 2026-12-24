@@ -1,0 +1,25 @@
+import os
+import telebot
+from flask import Flask
+
+BOT_TOKEN = os.environ.get('BOT_TOKEN')
+
+bot = telebot.TeleBot(BOT_TOKEN)
+app = Flask(name)
+
+@app.route('/')
+def health():
+return "Bot is alive!"
+
+@bot.message_handler(commands=['start'])
+def start_message(message):
+bot.send_message(message.chat.id, "Здарова, брат! Я твой первый бот.")
+
+@bot.message_handler(content_types=['text'])
+def get_text_messages(message):
+bot.send_message(message.chat.id, "Привет! Я пока простой бот.")
+
+if name == 'main':
+import threading
+threading.Thread(target=lambda: app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))).start()
+bot.infinity_polling()
