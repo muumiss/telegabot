@@ -4,7 +4,7 @@ import random
 import threading
 import sqlite3
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import telebot
 from telebot import types
@@ -22,28 +22,45 @@ if not BOT_TOKEN:
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
-# =====================================
-# БАЗА ДАННЫХ SQLITE
-# =====================================
 
 DB_NAME = "muumis.db"
 
 
+# =====================================
+# БАЗА ДАННЫХ SQLITE
+# =====================================
+
 def get_connection():
-    connection = sqlite3.connect(DB_NAME)
+    connection = sqlite3.connect(DB_NAME, timeout=10)
     connection.row_factory = sqlite3.Row
     return connection
 
 
 def init_database():
     with get_connection() as connection:
+
         connection.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 user_id INTEGER PRIMARY KEY,
-                timezone TEXT DEFAULT 'Europe/Moscow',
-                created_at TEXT
+                timezone TEXT DEFAULT 'Europe/Moscow'
             )
         """)
+
+        # Миграция старой базы данных:
+        # добавляем created_at, если столбца ещё нет.
+
+        columns = [
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(users)"
+            ).fetchall()
+        ]
+
+        if "created_at" not in columns:
+            connection.execute("""
+                ALTER TABLE users
+                ADD COLUMN created_at TEXT
+            """)
 
 
 def register_user(user_id):
@@ -54,18 +71,19 @@ def register_user(user_id):
             VALUES (?, 'Europe/Moscow', ?)
         """, (
             user_id,
-            datetime.now().isoformat()
+            datetime.now().astimezone().isoformat()
         ))
 
 
 def get_user_timezone(user_id):
     with get_connection() as connection:
-        user = connection.execute(
-            "SELECT timezone FROM users WHERE user_id = ?",
-            (user_id,)
-        ).fetchone()
+        user = connection.execute("""
+            SELECT timezone
+            FROM users
+            WHERE user_id = ?
+        """, (user_id,)).fetchone()
 
-    if user:
+    if user and user["timezone"]:
         return user["timezone"]
 
     return "Europe/Moscow"
@@ -82,7 +100,14 @@ def save_user_timezone(user_id, timezone):
         """, (timezone, user_id))
 
 
-init_database()
+def get_users_count():
+    with get_connection() as connection:
+        result = connection.execute(
+            "SELECT COUNT(*) AS total FROM users"
+        ).fetchone()
+
+    return result["total"]
+
 
 init_database()
 
@@ -100,9 +125,6 @@ TIMEZONES = {
     "🇦🇪 Дубай": "Asia/Dubai"
 }
 
-# Временное хранение выбора пользователей
-user_timezones = {}
-
 
 # =====================================
 # ГЛАВНОЕ МЕНЮ
@@ -113,9 +135,17 @@ def main_menu():
         resize_keyboard=True
     )
 
-    keyboard.row("💡 Случайная идея", "🕒 Время")
+    keyboard.row(
+        "💡 Случайная идея",
+        "🕒 Время"
+    )
+
     keyboard.row("🌍 Выбрать город")
-    keyboard.row("ℹ️ О боте", "❓ Помощь")
+
+    keyboard.row(
+        "ℹ️ О боте",
+        "❓ Помощь"
+    )
 
     return keyboard
 
@@ -158,12 +188,15 @@ def timezone_button(message):
 def select_timezone(message):
     user_id = message.from_user.id
 
-    user_timezones[user_id] = TIMEZONES[message.text]
+    timezone = TIMEZONES[message.text]
+
+    save_user_timezone(user_id, timezone)
 
     bot.send_message(
         message.chat.id,
         f"✅ Ты выбрал: {message.text}\n\n"
-        "Теперь команда /time покажет местное время.",
+        "Твой выбор сохранён в базе данных!\n"
+        "Теперь /time покажет местное время.",
         reply_markup=main_menu()
     )
 
@@ -183,6 +216,10 @@ def home():
 
 @bot.message_handler(commands=["start"])
 def start_message(message):
+    user_id = message.from_user.id
+
+    register_user(user_id)
+
     user_name = message.from_user.first_name or "друг"
 
     bot.send_message(
@@ -225,6 +262,7 @@ def about_message(message):
         "🤖 Я Muumis Helper!\n\n"
         "Я создан на Python с помощью "
         "библиотеки pyTelegramBotAPI.\n\n"
+        "Мои настройки хранятся в SQLite.\n\n"
         "Я постоянно развиваюсь!"
     )
 
@@ -237,20 +275,23 @@ def about_message(message):
 def time_message(message):
     user_id = message.from_user.id
 
-    timezone = user_timezones.get(
-        user_id,
-        "Europe/Moscow"
-    )
+    register_user(user_id)
+
+    timezone = get_user_timezone(user_id)
+
+    try:
+        current_time = datetime.now(ZoneInfo(timezone))
+    except (ZoneInfoNotFoundError, ValueError):
+        timezone = "Europe/Moscow"
+        current_time = datetime.now(ZoneInfo(timezone))
 
     city = next(
         (
             name for name, zone in TIMEZONES.items()
             if zone == timezone
         ),
-        "Выбранный город"
+        "🇷🇺 Москва"
     )
-
-    current_time = datetime.now(ZoneInfo(timezone))
 
     bot.reply_to(
         message,
@@ -264,8 +305,7 @@ def time_message(message):
 # СЛУЧАЙНЫЕ ИДЕИ
 # =====================================
 
-@bot.message_handler(commands=["idea"])
-def idea_message(message):
+def get_random_idea():
     ideas = [
         "📚 Прочитай хотя бы 10 страниц книги.",
         "🚶 Выйди на небольшую прогулку.",
@@ -276,9 +316,14 @@ def idea_message(message):
         "🌟 Узнай что-нибудь новое сегодня!"
     ]
 
+    return random.choice(ideas)
+
+
+@bot.message_handler(commands=["idea"])
+def idea_message(message):
     bot.reply_to(
         message,
-        random.choice(ideas)
+        get_random_idea()
     )
 
 
@@ -352,5 +397,6 @@ if __name__ == "__main__":
     ).start()
 
     print("Muumis Bot запущен!")
+    print(f"Пользователей в базе: {get_users_count()}")
 
     bot.infinity_polling()
