@@ -26,21 +26,63 @@ app = Flask(__name__)
 # БАЗА ДАННЫХ SQLITE
 # =====================================
 
+DB_NAME = "muumis.db"
+
+
+def get_connection():
+    connection = sqlite3.connect(DB_NAME)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
 def init_database():
-    connection = sqlite3.connect("muumis.db")
+    with get_connection() as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                user_id INTEGER PRIMARY KEY,
+                timezone TEXT DEFAULT 'Europe/Moscow',
+                created_at TEXT
+            )
+        """)
 
-    cursor = connection.cursor()
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            timezone TEXT DEFAULT 'Europe/Moscow'
-        )
-    """)
+def register_user(user_id):
+    with get_connection() as connection:
+        connection.execute("""
+            INSERT OR IGNORE INTO users
+            (user_id, timezone, created_at)
+            VALUES (?, 'Europe/Moscow', ?)
+        """, (
+            user_id,
+            datetime.now().isoformat()
+        ))
 
-    connection.commit()
-    connection.close()
 
+def get_user_timezone(user_id):
+    with get_connection() as connection:
+        user = connection.execute(
+            "SELECT timezone FROM users WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+
+    if user:
+        return user["timezone"]
+
+    return "Europe/Moscow"
+
+
+def save_user_timezone(user_id, timezone):
+    register_user(user_id)
+
+    with get_connection() as connection:
+        connection.execute("""
+            UPDATE users
+            SET timezone = ?
+            WHERE user_id = ?
+        """, (timezone, user_id))
+
+
+init_database()
 
 init_database()
 
