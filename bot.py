@@ -88,6 +88,18 @@ def get_user_timezone(user_id):
 
     return "Europe/Moscow"
 
+def debug_user(user_id):
+    with get_connection() as connection:
+        user = connection.execute(
+            "SELECT * FROM users WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+
+    print(
+        "DATABASE CHECK:",
+        dict(user) if user else "USER NOT FOUND"
+    )
+
 
 def save_user_timezone(user_id, timezone):
     register_user(user_id)
@@ -278,6 +290,8 @@ def time_message(message):
     register_user(user_id)
 
     timezone = get_user_timezone(user_id)
+
+    debug_user(user_id)
 
     try:
         current_time = datetime.now(ZoneInfo(timezone))
