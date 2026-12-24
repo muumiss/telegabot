@@ -287,6 +287,8 @@ def about_message(message):
 def time_message(message):
     user_id = message.from_user.id
 
+    debug_user(user_id)
+
     register_user(user_id)
 
     timezone = get_user_timezone(user_id)
