@@ -2,6 +2,7 @@
 import os
 import random
 import threading
+import sqlite3
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -21,6 +22,27 @@ if not BOT_TOKEN:
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
+# =====================================
+# БАЗА ДАННЫХ SQLITE
+# =====================================
+
+def init_database():
+    connection = sqlite3.connect("muumis.db")
+
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY,
+            timezone TEXT DEFAULT 'Europe/Moscow'
+        )
+    """)
+
+    connection.commit()
+    connection.close()
+
+
+init_database()
 
 
 # =====================================
