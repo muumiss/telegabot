@@ -227,13 +227,19 @@ def home():
 # =====================================
 
 @bot.message_handler(commands=["start"])
-def start_message(message):
+def time_message(message):
+    print("TIME COMMAND RECEIVED!")
+
     user_id = message.from_user.id
+
+    print("USER ID:", user_id)
+
+    debug_user(user_id)
 
     register_user(user_id)
 
-    user_name = message.from_user.first_name or "друг"
-
+    timezone = get_user_timezone(user_id)
+    
     bot.send_message(
         message.chat.id,
         f"Привет, {user_name}! 👋\n\n"
