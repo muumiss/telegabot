@@ -9,14 +9,24 @@ import telebot
 from telebot import types
 from flask import Flask
 
-# Получаем токен из настроек Render
+
+# =====================================
+# НАСТРОЙКИ БОТА
+# =====================================
+
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 
 if not BOT_TOKEN:
     raise ValueError("Не найден BOT_TOKEN!")
 
 bot = telebot.TeleBot(BOT_TOKEN)
-# Часовые пояса городов
+app = Flask(__name__)
+
+
+# =====================================
+# ЧАСОВЫЕ ПОЯСА
+# =====================================
+
 TIMEZONES = {
     "🇷🇺 Москва": "Europe/Moscow",
     "🇳🇱 Амстердам": "Europe/Amsterdam",
@@ -26,13 +36,31 @@ TIMEZONES = {
     "🇦🇪 Дубай": "Asia/Dubai"
 }
 
-# Выбранный часовой пояс каждого пользователя
+# Временное хранение выбора пользователей
 user_timezones = {}
-app = Flask(__name__)
 
-# Показываем список городов
-@bot.message_handler(commands=["timezone"])
-def timezone_message(message):
+
+# =====================================
+# ГЛАВНОЕ МЕНЮ
+# =====================================
+
+def main_menu():
+    keyboard = types.ReplyKeyboardMarkup(
+        resize_keyboard=True
+    )
+
+    keyboard.row("💡 Случайная идея", "🕒 Время")
+    keyboard.row("🌍 Выбрать город")
+    keyboard.row("ℹ️ О боте", "❓ Помощь")
+
+    return keyboard
+
+
+# =====================================
+# ВЫБОР ГОРОДА
+# =====================================
+
+def show_timezone_menu(message):
     keyboard = types.ReplyKeyboardMarkup(
         resize_keyboard=True,
         one_time_keyboard=True
@@ -48,52 +76,66 @@ def timezone_message(message):
     )
 
 
-# Обрабатываем выбор города
+@bot.message_handler(commands=["timezone"])
+def timezone_message(message):
+    show_timezone_menu(message)
+
+
+@bot.message_handler(
+    func=lambda message: message.text == "🌍 Выбрать город"
+)
+def timezone_button(message):
+    show_timezone_menu(message)
+
+
 @bot.message_handler(
     func=lambda message: message.text in TIMEZONES
 )
 def select_timezone(message):
-    user_timezones[message.chat.id] = TIMEZONES[message.text]
+    user_id = message.from_user.id
+
+    user_timezones[user_id] = TIMEZONES[message.text]
 
     bot.send_message(
         message.chat.id,
         f"✅ Ты выбрал: {message.text}\n\n"
-        "Теперь команда /time покажет местное время."
+        "Теперь команда /time покажет местное время.",
+        reply_markup=main_menu()
     )
 
 
-# Проверка работы сайта
+# =====================================
+# ПРОВЕРКА РАБОТЫ СЕРВЕРА
+# =====================================
+
 @app.route("/")
 def home():
     return "Muumis Bot is alive!"
 
 
-# Главное меню
-def main_menu():
-    keyboard = types.ReplyKeyboardMarkup(
-        resize_keyboard=True
-    )
+# =====================================
+# КОМАНДА START
+# =====================================
 
-    keyboard.row("💡 Случайная идея", "🕒 Время")
-    keyboard.row("ℹ️ О боте", "❓ Помощь")
-
-    return keyboard
-    keyboard.row("🌍 Выбрать город")
-
-
-# Команда START
 @bot.message_handler(commands=["start"])
 def start_message(message):
+    user_name = message.from_user.first_name or "друг"
+
     bot.send_message(
         message.chat.id,
-        "Привет! 👋\n\n"
-        "Я Muumis Bot — твой маленький помощник!\n"
-        "Выбери действие в меню ниже 👇",
+        f"Привет, {user_name}! 👋\n\n"
+        "Добро пожаловать в Muumis Helper!\n\n"
+        "Я помогу тебе находить полезные идеи "
+        "и узнавать время в разных городах.\n\n"
+        "Выбирай действие в меню ниже 👇",
         reply_markup=main_menu()
     )
 
 
-# Команда HELP
+# =====================================
+# КОМАНДА HELP
+# =====================================
+
 @bot.message_handler(commands=["help"])
 def help_message(message):
     bot.reply_to(
@@ -103,34 +145,44 @@ def help_message(message):
         "/help — помощь\n"
         "/about — информация обо мне\n"
         "/time — узнать время\n"
+        "/timezone — выбрать город\n"
         "/idea — получить случайную идею"
     )
 
 
-# Команда ABOUT
+# =====================================
+# КОМАНДА ABOUT
+# =====================================
+
 @bot.message_handler(commands=["about"])
 def about_message(message):
     bot.reply_to(
         message,
-        "🤖 Я Muumis Bot!\n\n"
+        "🤖 Я Muumis Helper!\n\n"
         "Я создан на Python с помощью "
         "библиотеки pyTelegramBotAPI.\n\n"
-        "Это мой первый проект, и я постоянно развиваюсь!"
+        "Я постоянно развиваюсь!"
     )
 
 
-# Команда TIME
-# Показываем время пользователя
+# =====================================
+# КОМАНДА TIME
+# =====================================
+
 @bot.message_handler(commands=["time"])
 def time_message(message):
+    user_id = message.from_user.id
+
     timezone = user_timezones.get(
-        message.chat.id,
+        user_id,
         "Europe/Moscow"
     )
 
     city = next(
-        (name for name, zone in TIMEZONES.items()
-         if zone == timezone),
+        (
+            name for name, zone in TIMEZONES.items()
+            if zone == timezone
+        ),
         "Выбранный город"
     )
 
@@ -142,16 +194,12 @@ def time_message(message):
         f"📅 {current_time.strftime('%d.%m.%Y')}\n"
         f"⏰ {current_time.strftime('%H:%M:%S')}"
     )
-    current_time = datetime.now().astimezone()
-
-    bot.reply_to(
-        message,
-        "🕒 Сейчас:\n"
-        + current_time.strftime("%d.%m.%Y %H:%M:%S")
-    )
 
 
-# Случайные идеи
+# =====================================
+# СЛУЧАЙНЫЕ ИДЕИ
+# =====================================
+
 @bot.message_handler(commands=["idea"])
 def idea_message(message):
     ideas = [
@@ -164,10 +212,16 @@ def idea_message(message):
         "🌟 Узнай что-нибудь новое сегодня!"
     ]
 
-    bot.reply_to(message, random.choice(ideas))
+    bot.reply_to(
+        message,
+        random.choice(ideas)
+    )
 
 
-# Кнопка случайной идеи
+# =====================================
+# КНОПКИ МЕНЮ
+# =====================================
+
 @bot.message_handler(
     func=lambda message: message.text == "💡 Случайная идея"
 )
@@ -175,7 +229,6 @@ def idea_button(message):
     idea_message(message)
 
 
-# Кнопка времени
 @bot.message_handler(
     func=lambda message: message.text == "🕒 Время"
 )
@@ -183,7 +236,6 @@ def time_button(message):
     time_message(message)
 
 
-# Кнопка информации
 @bot.message_handler(
     func=lambda message: message.text == "ℹ️ О боте"
 )
@@ -191,7 +243,6 @@ def about_button(message):
     about_message(message)
 
 
-# Кнопка помощи
 @bot.message_handler(
     func=lambda message: message.text == "❓ Помощь"
 )
@@ -199,7 +250,10 @@ def help_button(message):
     help_message(message)
 
 
-# Ответ на остальные сообщения
+# =====================================
+# НЕИЗВЕСТНЫЕ СООБЩЕНИЯ
+# =====================================
+
 @bot.message_handler(content_types=["text"])
 def other_messages(message):
     bot.reply_to(
@@ -209,13 +263,25 @@ def other_messages(message):
     )
 
 
-# Запуск Flask
+# =====================================
+# ЗАПУСК СЕРВЕРА
+# =====================================
+
 def run_server():
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
 
+    app.run(
+        host="0.0.0.0",
+        port=port
+    )
+
+
+# =====================================
+# ЗАПУСК БОТА
+# =====================================
 
 if __name__ == "__main__":
+
     threading.Thread(
         target=run_server,
         daemon=True
