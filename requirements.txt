@@ -1,3 +1,4 @@
 pyTelegramBotAPI==4.29.1
 Flask
 tzdata
+openai>=1.68.0
