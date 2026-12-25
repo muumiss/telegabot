@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+
+# Базы данных и данные игроков
+*.db
+*.sqlite
+*.sqlite3
+
+# Резервные копии
+backups/
+*.backup*
+*.before_*
+*.pre_*
+bot_backup*.py
+bot_before_*.py
+
+# Восстановленные данные
+recovered.sql
+
+# Секреты
+.env
+.env.*
+!.env.example
